@@ -1,0 +1,13 @@
+# User config & runtime logs
+borderless_config.json
+crash.log
+debug.log
+
+# Build binaries & artifacts (distributed via GitHub Releases)
+BorderlessForge.exe
+*.pdb
+*.zip
+test_*.cs
+test_*.exe
+make_ico.*
+check_err.*
