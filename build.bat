@@ -11,7 +11,7 @@ if not exist "%CSC%" (
     exit /b 1
 )
 
-"%CSC%" /target:winexe /optimize+ /out:BorderlessForge.exe /win32icon:app.ico /r:System.dll,System.Drawing.dll,System.Windows.Forms.dll,System.Web.Extensions.dll Win32.cs Config.cs GlobalHotkeyReceiver.cs NotificationOverlay.cs HelpDialog.cs WindowController.cs QuickLauncher.cs AutoWatcher.cs MainForm.cs Program.cs
+"%CSC%" /target:winexe /optimize+ /out:BorderlessForge.exe /win32icon:app.ico /resource:app.ico,app.ico /r:System.dll,System.Drawing.dll,System.Windows.Forms.dll,System.Web.Extensions.dll Win32.cs Config.cs AutoUpdater.cs GlobalHotkeyReceiver.cs NotificationOverlay.cs HelpDialog.cs WindowController.cs QuickLauncher.cs AutoWatcher.cs MainForm.cs Program.cs
 
 if %ERRORLEVEL% equ 0 (
     echo.

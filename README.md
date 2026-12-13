@@ -3,7 +3,7 @@
 > **Ультралегковесная утилита для Windows, превращающая любую игру или приложение в полноэкранное окно без рамок (Borderless Fullscreen Windowed) — даже если разработчики игры этого не предусмотрели.**
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6?logo=windows)](https://github.com/wolfryee-collab/BorderlessForge/releases)
-[![Size](https://img.shields.io/badge/Binary%20Size-~70%20KB-success)](https://github.com/wolfryee-collab/BorderlessForge/releases)
+[![Size](https://img.shields.io/badge/Binary%20Size-~140%20KB%20Single%20EXE-success)](https://github.com/wolfryee-collab/BorderlessForge/releases)
 [![RAM](https://img.shields.io/badge/Idle%20RAM-~6--15%20MB-brightgreen)](#%EF%B8%8F-%D0%BF%D1%80%D0%BE%D0%B8%D0%B7%D0%B2%D0%BE%D0%B4%D0%B8%D1%82%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE%D1%81%D1%82%D1%8C-%D0%B8-%D1%80%D0%B5%D1%81%D1%83%D1%80%D1%81%D1%8B)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -30,6 +30,10 @@
   - Ненавязчивое полупрозрачное OSD-уведомление поверх игры и опциональный звуковой сигнал при переключении.
 - **🛡️ Перезапуск от имени Администратора в 1 клик**
   - Для игр, запущенных с повышенными привилегиями или защищённых античитами.
+- **🔄 Встроенное автообновление (GitHub Releases Auto-Updater)**
+  - Фоновая проверка выхода новых версий при старте (отключаемо в настройках), уведомление в шапке и трее, скачивание и горячая самозамена `.exe` в один клик с автоматическим перезапуском.
+- **🎨 Полностью автономный Single-File EXE**
+  - Векторно-отрисованная multi-resolution 32-bit PNG-ICO иконка (`16×16` – `256×256`) вшита прямо внутрь `.exe` — чётко отображается в системном трее при любом DPI даже без внешних файлов рядом.
 
 ---
 
@@ -39,7 +43,7 @@ BorderlessForge спроектирован специально для фоно�
 
 | Метрика | Показатель | Техническая реализация |
 | :--- | :--- | :--- |
-| **Размер `.exe`** | **~70 КБ** | Автономный исполняемый файл без внешних DLL и установщиков |
+| **Размер `.exe`** | **~140 КБ** | Полностью автономный Single-EXE со вшитой multi-DPI иконкой без внешних DLL |
 | **Нагрузка на CPU** | **0.0%** | Событийная обработка `WM_HOTKEY` и O(1) проверка `GetForegroundWindow` |
 | **Оперативная память (RAM)** | **~6–15 МБ в трее** | Отсутствие фоновых аллокаций, нативный `QueryFullProcessImageName` |
 | **Утечки дескрипторов / GDI** | **0** (~295 handles константно) | Строгое управление Win32-дескрипторами без сканирования иконок в фоне |
@@ -48,7 +52,7 @@ BorderlessForge спроектирован специально для фоно�
 
 ## 📥 Установка и запуск
 
-1. Скачайте последний архив `BorderlessForge-v1.1.0-win-x64.zip` (или напрямую `BorderlessForge.exe`) со страницы **[Releases](../../releases)**.
+1. Скачайте последний `BorderlessForge.exe` (или архив `BorderlessForge-v1.2.0-win-x64.zip`) со страницы **[Releases](../../releases)**.
 2. Распакуйте в любую удобную папку и запустите `BorderlessForge.exe`.
 3. *(Опционально)* Во вкладке **«⚙ Настройки»** включите **«Запускать вместе с Windows»** и **«Запускать свернутым в трей»**, а также задайте удобную горячую клавишу.
 
@@ -81,6 +85,7 @@ build.bat
 ## 🗂️ Архитектура проекта
 
 - `Program.cs` — точка входа, контроль единственного экземпляра (`Mutex`), DPI-awareness и CLI-режим `-launch`.
+- `AutoUpdater.cs` — клиент GitHub Releases API с проверкой версий, верификацией PE-заголовка и атомарной горячей заменой запущенного `.exe`.
 - `GlobalHotkeyReceiver.cs` — изолированный Win32 `NativeWindow` (`HWND_MESSAGE`) для безотказного перехвата глобальных горячих клавиш и авто-повтора регистрации при старте ОС.
 - `WindowController.cs` — ядро трансформации окон (`GWL_STYLE`, `GWL_EXSTYLE`, `SetWindowPos`, сохранение исходных координат `WINDOWPLACEMENT`/`RECT` и пакетное восстановление).
 - `AutoWatcher.cs` — легковесный фоновый монитор активного окна для автоматического применения правил из списка игр.

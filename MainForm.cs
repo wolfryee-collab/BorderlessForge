@@ -101,8 +101,13 @@ namespace BorderlessForge
         private CheckBox _chkStartMinimized;
         private CheckBox _chkCloseToTray;
         private CheckBox _chkForceTopMost;
+        private CheckBox _chkAutoCheckUpdates;
         private ComboBox _cmbDefaultMonitor;
         private Button _btnRestartAdminSettings;
+        private Button _btnCheckUpdatesSettings;
+        private Button _btnUpdateHeaderBadge;
+        private Label _lblUpdateStatus;
+        private ReleaseUpdateInfo _pendingUpdate;
 
         // Tray & Background
         private NotifyIcon _trayIcon;
@@ -166,6 +171,11 @@ namespace BorderlessForge
                 ShowInTaskbar = false;
                 Win32.TrimProcessMemory();
             }
+
+            if (ConfigManager.Current.AutoCheckUpdates)
+            {
+                TriggerUpdateCheck(true);
+            }
         }
 
         protected override void SetVisibleCore(bool value)
@@ -179,9 +189,50 @@ namespace BorderlessForge
             base.SetVisibleCore(value);
         }
 
+        private static Icon LoadAppIcon(int preferredSize)
+        {
+            // 1. Load directly from embedded manifest resource inside BorderlessForge.exe (always works for standalone portable .exe!)
+            try
+            {
+                var asm = System.Reflection.Assembly.GetExecutingAssembly();
+                using (Stream s = asm.GetManifestResourceStream("app.ico"))
+                {
+                    if (s != null)
+                    {
+                        using (Icon full = new Icon(s))
+                        {
+                            return new Icon(full, new Size(preferredSize, preferredSize));
+                        }
+                    }
+                }
+            }
+            catch {}
+
+            // 2. Fallback: extract Win32 icon resource embedded into PE header (/win32icon)
+            try
+            {
+                Icon assoc = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+                if (assoc != null) return assoc;
+            }
+            catch {}
+
+            // 3. Fallback: local app.ico file next to .exe
+            try
+            {
+                string icoPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "app.ico");
+                if (File.Exists(icoPath))
+                {
+                    return new Icon(icoPath, preferredSize, preferredSize);
+                }
+            }
+            catch {}
+
+            return SystemIcons.Application;
+        }
+
         private void InitializeComponent()
         {
-            Text = "BorderlessForge — Полноэкранное окно для любых игр";
+            Text = "BorderlessForge v" + AutoUpdater.CurrentVersionString + " — Полноэкранное окно для любых игр";
             Width = 860;
             Height = 650;
             MinimumSize = new Size(800, 580);
@@ -192,12 +243,7 @@ namespace BorderlessForge
             KeyPreview = true;
             KeyDown += OnFormKeyDown;
 
-            // Set window icon if available
-            string icoPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "app.ico");
-            if (File.Exists(icoPath))
-            {
-                try { Icon = new Icon(icoPath); } catch {}
-            }
+            try { Icon = LoadAppIcon(32); } catch {}
 
             // Top Header Panel
             Panel pnlHeader = new Panel
@@ -217,8 +263,8 @@ namespace BorderlessForge
 
             _lblAppTitle = new Label
             {
-                Text = "BorderlessForge",
-                Font = new Font("Segoe UI", 15f, FontStyle.Bold),
+                Text = "BorderlessForge  v" + AutoUpdater.CurrentVersionString,
+                Font = new Font("Segoe UI", 14.5f, FontStyle.Bold),
                 ForeColor = Color.White,
                 AutoSize = true,
                 Location = new Point(18, 10)
@@ -232,6 +278,13 @@ namespace BorderlessForge
                 AutoSize = true,
                 Location = new Point(20, 38)
             };
+
+            // Update Notification Badge in Header (hidden until an update is found)
+            _btnUpdateHeaderBadge = CreateStyledButton("⬆ Обновить", Color.FromArgb(30, 56, 40), ColSuccess, 130, 32);
+            _btnUpdateHeaderBadge.Location = new Point(Width - 505, 16);
+            _btnUpdateHeaderBadge.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            _btnUpdateHeaderBadge.Visible = false;
+            _btnUpdateHeaderBadge.Click += (s, e) => PromptAndInstallUpdate(_pendingUpdate);
 
             // Help Button
             _btnHelp = CreateStyledButton("❓ Как пользоваться", Color.FromArgb(36, 40, 56), ColAccent, 155, 32);
@@ -256,6 +309,7 @@ namespace BorderlessForge
 
             pnlHeader.Controls.Add(_lblAppTitle);
             pnlHeader.Controls.Add(_lblAppSubtitle);
+            pnlHeader.Controls.Add(_btnUpdateHeaderBadge);
             pnlHeader.Controls.Add(_btnHelp);
             pnlHeader.Controls.Add(_btnAdminBadge);
 
@@ -851,7 +905,7 @@ namespace BorderlessForge
         {
             _tabSettingsPanel = new Panel { Dock = DockStyle.Fill, Visible = false, AutoScroll = true };
 
-            Panel cardSettings = CreateCardPanel(50, 580);
+            Panel cardSettings = CreateCardPanel(50, 650);
             cardSettings.Dock = DockStyle.Top;
 
             Label lblTitle = new Label
@@ -1119,8 +1173,44 @@ namespace BorderlessForge
             };
 
             _btnRestartAdminSettings = CreateStyledButton("🛡️ Перезапустить с правами Администратора", Color.FromArgb(40, 42, 55), ColAccent, 320, 32);
-            _btnRestartAdminSettings.Location = new Point(20, 470);
+            _btnRestartAdminSettings.Location = new Point(20, 466);
             _btnRestartAdminSettings.Click += (s, e) => RestartAsAdmin();
+
+            // Section 5: Auto-Update
+            Label lblSecUpdates = new Label
+            {
+                Text = "ОБНОВЛЕНИЯ (GITHUB RELEASES)",
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+                ForeColor = ColSubText,
+                Location = new Point(16, 514),
+                AutoSize = true
+            };
+
+            _chkAutoCheckUpdates = new CheckBox
+            {
+                Text = "Автоматически проверять наличие новых версий при запуске",
+                ForeColor = ColText,
+                Location = new Point(20, 536),
+                AutoSize = true
+            };
+            _chkAutoCheckUpdates.CheckedChanged += (s, e) =>
+            {
+                ConfigManager.Current.AutoCheckUpdates = _chkAutoCheckUpdates.Checked;
+                ConfigManager.Save();
+            };
+
+            _btnCheckUpdatesSettings = CreateStyledButton("🔄 Проверить обновления", Color.FromArgb(36, 40, 56), ColSuccess, 210, 32);
+            _btnCheckUpdatesSettings.Location = new Point(20, 566);
+            _btnCheckUpdatesSettings.Click += (s, e) => TriggerUpdateCheck(false);
+
+            _lblUpdateStatus = new Label
+            {
+                Text = "Текущая версия: v" + AutoUpdater.CurrentVersionString,
+                Font = new Font("Segoe UI", 9f),
+                ForeColor = ColSubText,
+                Location = new Point(242, 573),
+                AutoSize = true
+            };
 
             cardSettings.Controls.Add(lblTitle);
             cardSettings.Controls.Add(lblSecFeedback);
@@ -1134,6 +1224,10 @@ namespace BorderlessForge
             cardSettings.Controls.Add(lblMon);
             cardSettings.Controls.Add(_cmbDefaultMonitor);
             cardSettings.Controls.Add(_btnRestartAdminSettings);
+            cardSettings.Controls.Add(lblSecUpdates);
+            cardSettings.Controls.Add(_chkAutoCheckUpdates);
+            cardSettings.Controls.Add(_btnCheckUpdatesSettings);
+            cardSettings.Controls.Add(_lblUpdateStatus);
 
             _tabSettingsPanel.Controls.Add(cardSettings);
         }
@@ -1680,6 +1774,7 @@ namespace BorderlessForge
             _chkStartWithWindows.Checked = s.StartWithWindows;
             _chkStartMinimized.Checked = s.StartMinimized;
             _chkForceTopMost.Checked = s.ForceTopMost;
+            if (_chkAutoCheckUpdates != null) _chkAutoCheckUpdates.Checked = s.AutoCheckUpdates;
 
             // Load Primary Hotkey
             _chkHk1Ctrl.Checked = s.PrimaryHotkey.Ctrl;
@@ -1771,6 +1866,11 @@ namespace BorderlessForge
                 SwitchTab(3);
             });
 
+            _trayMenu.Items.Add("🔄 Проверить обновления (v" + AutoUpdater.CurrentVersionString + ")", null, (s, e) =>
+            {
+                TriggerUpdateCheck(false);
+            });
+
             _trayMenu.Items.Add(new ToolStripSeparator());
 
             _trayMenu.Items.Add("❌ Выход", null, (s, e) =>
@@ -1781,22 +1881,21 @@ namespace BorderlessForge
 
             _trayIcon = new NotifyIcon
             {
-                Text = "BorderlessForge — Fullscreen Window Utility",
+                Text = "BorderlessForge v" + AutoUpdater.CurrentVersionString + " — Fullscreen Window Utility",
                 ContextMenuStrip = _trayMenu,
+                Icon = LoadAppIcon(16),
                 Visible = true
             };
 
-            string icoPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "app.ico");
-            if (File.Exists(icoPath))
-            {
-                try { _trayIcon.Icon = new Icon(icoPath); } catch {}
-            }
-            else
-            {
-                _trayIcon.Icon = SystemIcons.Application;
-            }
-
             _trayIcon.DoubleClick += (s, e) => ShowFromTray();
+            _trayIcon.BalloonTipClicked += (s, e) =>
+            {
+                if (_pendingUpdate != null && _pendingUpdate.IsUpdateAvailable)
+                {
+                    ShowFromTray();
+                    PromptAndInstallUpdate(_pendingUpdate);
+                }
+            };
         }
 
         public void ShowFromTray()
@@ -1888,6 +1987,191 @@ namespace BorderlessForge
             {
                 MessageBox.Show("Не удалось получить права администратора: " + ex.Message, "Отмена", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
+        }
+
+        #endregion
+
+        #region AUTO-UPDATER
+
+        private void TriggerUpdateCheck(bool silentIfUpToDate)
+        {
+            if (_lblUpdateStatus != null && !silentIfUpToDate)
+            {
+                _lblUpdateStatus.ForeColor = ColSubText;
+                _lblUpdateStatus.Text = "Проверка обновлений на GitHub...";
+            }
+            if (_btnCheckUpdatesSettings != null && !silentIfUpToDate)
+            {
+                _btnCheckUpdatesSettings.Enabled = false;
+            }
+
+            AutoUpdater.CheckForUpdatesAsync((info, err) =>
+            {
+                if (IsDisposed) return;
+                try
+                {
+                    BeginInvoke(new Action(() =>
+                    {
+                        if (_btnCheckUpdatesSettings != null) _btnCheckUpdatesSettings.Enabled = true;
+
+                        if (err != null || info == null)
+                        {
+                            if (!silentIfUpToDate)
+                            {
+                                if (_lblUpdateStatus != null)
+                                {
+                                    _lblUpdateStatus.ForeColor = ColDanger;
+                                    _lblUpdateStatus.Text = "Ошибка проверки: " + (err ?? "нет ответа");
+                                }
+                                MessageBox.Show("Не удалось проверить обновления:\n" + err, "BorderlessForge", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            }
+                            return;
+                        }
+
+                        if (info.IsUpdateAvailable)
+                        {
+                            _pendingUpdate = info;
+                            if (_btnUpdateHeaderBadge != null)
+                            {
+                                _btnUpdateHeaderBadge.Text = "⬆ Обновить v" + info.LatestVersionString;
+                                _btnUpdateHeaderBadge.Visible = true;
+                            }
+                            if (_lblUpdateStatus != null)
+                            {
+                                _lblUpdateStatus.ForeColor = ColSuccess;
+                                _lblUpdateStatus.Text = "Доступна новая версия: v" + info.LatestVersionString + "!";
+                            }
+
+                            if (silentIfUpToDate && (!Visible || WindowState == FormWindowState.Minimized))
+                            {
+                                if (_trayIcon != null)
+                                {
+                                    _trayIcon.ShowBalloonTip(
+                                        4500,
+                                        "Доступно обновление BorderlessForge v" + info.LatestVersionString,
+                                        "Нажмите на это уведомление, чтобы автоматически скачать и установить новую версию.",
+                                        ToolTipIcon.Info
+                                    );
+                                }
+                            }
+                            else
+                            {
+                                PromptAndInstallUpdate(info);
+                            }
+                        }
+                        else
+                        {
+                            if (_lblUpdateStatus != null)
+                            {
+                                _lblUpdateStatus.ForeColor = ColSuccess;
+                                _lblUpdateStatus.Text = "✅ Установлена актуальная версия (v" + AutoUpdater.CurrentVersionString + ")";
+                            }
+                            if (!silentIfUpToDate)
+                            {
+                                MessageBox.Show(
+                                    "У вас установлена самая последняя версия BorderlessForge (v" + AutoUpdater.CurrentVersionString + ").",
+                                    "Обновлений нет",
+                                    MessageBoxButtons.OK,
+                                    MessageBoxIcon.Information
+                                );
+                            }
+                        }
+                    }));
+                }
+                catch {}
+            });
+        }
+
+        private void PromptAndInstallUpdate(ReleaseUpdateInfo info)
+        {
+            if (info == null) return;
+
+            string notesPreview = info.ReleaseNotes ?? "";
+            if (notesPreview.Length > 500) notesPreview = notesPreview.Substring(0, 500) + "...";
+
+            string msg = string.Format(
+                "Доступна новая версия BorderlessForge: v{0} (текущая: v{1}).\n\n{2}\n\nСкачать обновление и автоматически перезапустить приложение сейчас?",
+                info.LatestVersionString,
+                AutoUpdater.CurrentVersionString,
+                string.IsNullOrEmpty(notesPreview) ? info.ReleaseTitle : notesPreview
+            );
+
+            DialogResult dr = MessageBox.Show(
+                this,
+                msg,
+                "Доступно обновление BorderlessForge v" + info.LatestVersionString,
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Information
+            );
+
+            if (dr != DialogResult.Yes) return;
+
+            if (string.IsNullOrEmpty(info.ExeDownloadUrl))
+            {
+                Process.Start(info.HtmlUrl);
+                return;
+            }
+
+            if (_btnUpdateHeaderBadge != null) _btnUpdateHeaderBadge.Enabled = false;
+            if (_btnCheckUpdatesSettings != null) _btnCheckUpdatesSettings.Enabled = false;
+
+            AutoUpdater.DownloadAndInstallAsync(
+                info,
+                statusText =>
+                {
+                    try
+                    {
+                        BeginInvoke(new Action(() =>
+                        {
+                            if (_lblUpdateStatus != null)
+                            {
+                                _lblUpdateStatus.ForeColor = ColAccent;
+                                _lblUpdateStatus.Text = statusText;
+                            }
+                            if (_btnUpdateHeaderBadge != null)
+                            {
+                                _btnUpdateHeaderBadge.Text = "⏳ Скачивание...";
+                            }
+                        }));
+                    }
+                    catch {}
+                },
+                errorText =>
+                {
+                    try
+                    {
+                        BeginInvoke(new Action(() =>
+                        {
+                            if (_btnUpdateHeaderBadge != null)
+                            {
+                                _btnUpdateHeaderBadge.Enabled = true;
+                                _btnUpdateHeaderBadge.Text = "⬆ Обновить v" + info.LatestVersionString;
+                            }
+                            if (_btnCheckUpdatesSettings != null) _btnCheckUpdatesSettings.Enabled = true;
+                            if (_lblUpdateStatus != null)
+                            {
+                                _lblUpdateStatus.ForeColor = ColDanger;
+                                _lblUpdateStatus.Text = errorText;
+                            }
+                            MessageBox.Show(errorText, "Ошибка автообновления", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        }));
+                    }
+                    catch {}
+                },
+                () =>
+                {
+                    try
+                    {
+                        BeginInvoke(new Action(() =>
+                        {
+                            _isClosingToTray = false;
+                            Close();
+                            Application.Exit();
+                        }));
+                    }
+                    catch {}
+                }
+            );
         }
 
         #endregion

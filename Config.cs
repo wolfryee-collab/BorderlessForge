@@ -72,6 +72,7 @@ namespace BorderlessForge
         public bool StartWithWindows { get; set; }
         public bool StartMinimized { get; set; }
         public bool ForceTopMost { get; set; }
+        public bool AutoCheckUpdates { get; set; }
         public int TargetMonitorIndex { get; set; } // -1 = Auto/Current
         public HotkeyConfig PrimaryHotkey { get; set; }
         public HotkeyConfig SecondaryHotkey { get; set; }
@@ -85,6 +86,7 @@ namespace BorderlessForge
             StartWithWindows = false;
             StartMinimized = false;
             ForceTopMost = false;
+            AutoCheckUpdates = true;
             TargetMonitorIndex = -1;
 
             PrimaryHotkey = new HotkeyConfig
